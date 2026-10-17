@@ -1,0 +1,32 @@
+{
+  "name": "karaoke-twitch",
+  "version": "1.0.0",
+  "description": "Karaoke en directo para Twitch: letra sincronizada en OBS, activada por comandos de chat",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "sync": "node src/cli/sync.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.1",
+    "dotenv": "^18.0.8",
+    "express": "^5.3.0",
+    "ffmpeg-static": "^5.3.0",
+    "jszip": "^3.10.2",
+    "multer": "^2.4.0",
+    "socket.io": "^4.8.4",
+    "tmi.js": "^1.8.5"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.14.0",
+    "socket.io-client": "^4.8.4",
+    "vitest": "^5.0.4"
+  }
+}

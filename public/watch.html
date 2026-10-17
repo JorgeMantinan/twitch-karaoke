@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Karaoke — letra en directo</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/css/overlay.css" />
+  <style>
+    /* la página de viewers no tiene audio ni widgets de mando */
+    .clickgate, .mutebadge { display: none !important; }
+    .status { top: 2%; }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <div id="stage" class="stage hidden">
+      <div id="songinfo" class="songinfo">
+        <img id="coverimg" class="coverimg hidden" alt="" />
+        <span id="songtitle"></span>
+        <span id="songrequest" class="request"></span>
+      </div>
+      <div id="lyrics" class="lyrics">
+        <div id="line-prev" class="line prev"></div>
+        <div id="line-current" class="line current"></div>
+        <div id="line-next" class="line next"></div>
+      </div>
+    </div>
+    <div id="status" class="status">conectando…</div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/watch.js"></script>
+</body>
+</html>

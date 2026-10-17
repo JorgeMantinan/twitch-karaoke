@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Karaoke — Panel</title>
+  <link rel="stylesheet" href="/css/panel.css" />
+</head>
+<body>
+  <header>
+    <h1>🎤 Karaoke Panel</h1>
+    <div class="hdr-right">
+      <label class="chanlabel">Canal:
+        <select id="chansel"></select>
+      </label>
+      <span id="botstatus" class="botstatus">bot…</span>
+      <span id="conn" class="conn">conectando…</span>
+    </div>
+  </header>
+
+  <main>
+    <details class="card preview-card">
+      <summary><b>Vista previa del overlay</b> <span class="hint">(clic para abrir — clic DENTRO la primera vez para el audio; 🔇 la silencia SOLO aquí, sin tocar el OBS)</span></summary>
+      <div class="previewwrap" style="margin-top:.6rem">
+        <iframe id="preview" title="Vista previa karaoke" allow="autoplay"></iframe>
+      </div>
+      <button id="btnpreviewmute" class="ghost" style="margin-top:.5rem">🔇 Silenciar vista previa</button>
+    </details>
+
+    <section class="card">
+      <h2>URL para el OBS del streamer</h2>
+      <p class="hint">Pégala en OBS → Fuentes → Fuente de navegador. Marca «Control audio via OBS».</p>
+      <div class="urlrow">
+        <input id="obsurl" readonly />
+        <button id="copyurl">Copiar</button>
+      </div>
+      <div id="tunnelpending" class="hint small">Buscando túnel público (cloudflared)…</div>
+      <p class="hint small">URL local (solo funciona en este PC, para probar):</p>
+      <div class="urlrow">
+        <input id="localurl" readonly />
+        <button id="copylocal">Copiar local</button>
+      </div>
+      <p class="hint small">Enlace para que los viewers vean la letra en su móvil (sin audio):</p>
+      <div class="urlrow">
+        <input id="watchurl" readonly />
+        <button id="copywatch">Copiar</button>
+      </div>
+      <button id="btnbackup" class="ghost" style="margin-top:.6rem">⬇ Descargar backup (letras + catálogo, sin audio)</button>
+    </section>
+
+    <section class="card">
+      <h2>Sonando ahora</h2>
+      <div id="current" class="current vacío">— nada —</div>
+      <div id="votes" class="hint"></div>
+      <div class="controls">
+        <button id="btnmute" class="ghost">🔇 Silenciar</button>
+        <button id="btnpause" class="ghost">⏸ Pausar</button>
+        <button id="btnresume" class="ghost" disabled>▶ Reanudar</button>
+        <button id="btnrestart" class="ghost">↻ Reiniciar</button>
+        <button id="btnskip">⏭ Saltar</button>
+        <button id="btnstopcurrent" class="danger ghost">⏹ Parar canción</button>
+        <button id="btnstop" class="danger">⏹ Parar todo</button>
+      </div>
+      <p class="hint">«Parar canción» deja quieta la cola; «Parar todo» la limpia entera.</p>
+      <div class="offsetrow">
+        <span>Ajuste de letra:</span>
+        <button id="off-">−0.1s</button>
+        <span id="offval">0.0s</span>
+        <button id="off+">+0.1s</button>
+        <button id="off0">reset</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Cola</h2>
+      <ol id="queuelist" class="queuelist"></ol>
+    </section>
+
+    <section class="card">
+      <h2>Catálogo</h2>
+      <table class="songs">
+        <thead>
+          <tr><th>#</th><th>Título</th><th>Duración</th><th>Letra</th><th></th></tr>
+        </thead>
+        <tbody id="songrows"></tbody>
+      </table>
+      <p class="hint">▶ suena ya (o entra en cola si hay algo sonando). Si la letra va descuadrada, usa el ajuste ±0.1s de arriba en directo.</p>
+    </section>
+
+    <section class="card">
+      <h2>Añadir canciones de Suno</h2>
+      <div class="urlrow">
+        <input id="sunoUrl" placeholder="https://suno.com/song/... o enlace de playlist" />
+        <button id="btnimport">Importar</button>
+      </div>
+      <label class="checkrow">
+        <input type="checkbox" id="autosync" checked />
+        Sincronizar la letra automáticamente al importar (1ª vez descarga el modelo de Whisper, ~250 MB)
+      </label>
+      <p class="hint">¿Muchas canciones? Pega aquí varios enlaces (uno por línea) o el enlace de una playlist de Suno:</p>
+      <textarea id="batchUrls" rows="4" placeholder="https://suno.com/song/...&#10;https://suno.com/song/..."></textarea>
+      <button id="btnbatch" style="margin-top:.4rem">Importar lista</button>
+      <div id="importstatus" class="hint"></div>
+    </section>
+
+    <section class="card">
+      <h2>Ajustes (límites, votos y tema)</h2>
+      <div class="settingsgrid">
+        <label>
+          Cola por usuario normal
+          <input id="limitUser" type="number" min="0" max="10" />
+        </label>
+        <label>
+          Cola por sub/VIP (0 = sin límite)
+          <input id="limitSub" type="number" min="0" max="10" />
+        </label>
+        <label>
+          Votos para saltar
+          <input id="votesToSkip" type="number" min="1" max="50" />
+        </label>
+      </div>
+      <div class="settingsgrid theme">
+        <label>
+          Color de letra cantada
+          <input id="themeAccent" type="color" />
+        </label>
+        <label>
+          Tamaño de letra (0.5 = muy pequeña)
+          <input id="themeFont" type="range" min="0.5" max="1.6" step="0.05" />
+        </label>
+        <label>
+          Distancia al borde ( %)
+          <input id="themeBottom" type="range" min="0" max="40" step="1" />
+        </label>
+        <label>
+          Posición
+          <select id="themePosition">
+            <option value="bottom">Abajo</option>
+            <option value="top">Arriba</option>
+          </select>
+        </label>
+      </div>
+      <div class="settingsgrid cmds">
+        <label>
+          Pedir canción
+          <input id="cmdRequest" placeholder="cancion" />
+        </label>
+        <label>
+          Ver catálogo
+          <input id="cmdList" placeholder="canciones" />
+        </label>
+        <label>
+          Ver cola
+          <input id="cmdQueue" placeholder="cola" />
+        </label>
+        <label>
+          Votar salto
+          <input id="cmdVote" placeholder="votar" />
+        </label>
+        <label>
+          Saltar (mods)
+          <input id="cmdSkip" placeholder="skip" />
+        </label>
+        <label>
+          Parar todo (streamer)
+          <input id="cmdStop" placeholder="stop" />
+        </label>
+      </div>
+      <div id="cmdsummary" class="hint cmdbanner"></div>
+      <button id="btnsettings">Guardar ajustes</button>
+      <span id="settingsstatus" class="hint"></span>
+      <p class="hint">0 en el límite = ilimitado. Todos pueden pedir canciones; los subs/VIPs no se limitan por defecto.</p>
+    </section>
+
+    <section class="card">
+      <h2>Funciones (todo opcional)</h2>
+      <div class="toggles">
+        <label class="toggle"><input type="checkbox" id="fAnnounce" /> Aviso en chat al empezar («🎤 @user te toca»)</label>
+        <label class="toggle"><input type="checkbox" id="fUpNext" /> Widget «A continuación» en el overlay</label>
+        <label class="toggle"><input type="checkbox" id="fCover" /> Portada de Suno en el overlay</label>
+        <label class="toggle"><input type="checkbox" id="fWatch" /> Página /watch para los viewers</label>
+        <label class="toggle"><input type="checkbox" id="fKeys" /> Atajos de teclado (espacio=pausar, S=saltar, R=reiniciar, M=silenciar)</label>
+      </div>
+      <button id="btnfeatures">Guardar funciones</button>
+      <span id="featuresstatus" class="hint"></span>
+    </section>
+
+    <section class="card">
+      <h2>Historial y stats</h2>
+      <div id="histostats" class="hint">cargando…</div>
+      <ol id="histolist" class="queuelist"></ol>
+    </section>
+
+    <section class="card">
+      <h2>Estado del sistema</h2>
+      <pre id="healthbox" class="healthbox">cargando…</pre>
+      <button id="btnhealth" class="ghost">Actualizar</button>
+    </section>
+
+    <section class="card">
+      <h2>Copiar canciones de otro canal</h2>
+      <p class="hint">Si una canción ya está sincronizada en otro streamer, cópiala aquí sin re-importarla de Suno.</p>
+      <div class="urlrow">
+        <select id="copyFrom"></select>
+        <button id="btnloadcopy" class="ghost">Cargar lista</button>
+        <button id="btncopyselected">Copiar seleccionadas a @<span id="copyto"></span></button>
+      </div>
+      <div id="copystatus" class="hint"></div>
+      <div id="copylist" class="copylist"></div>
+    </section>
+
+    <section class="card">
+      <h2>Editor de letra (línea a línea)</h2>
+      <p class="hint">Si una línea concreta va descuadrada, arréglala aquí sin re-sincronizar toda la canción.</p>
+      <div class="urlrow">
+        <select id="editorSong"></select>
+        <button id="btneditorload" class="ghost">Cargar letra</button>
+      </div>
+      <div id="editorarea" class="editorarea hidden">
+        <div class="urlrow">
+          <button id="btnedsave">💾 Guardar cambios</button>
+          <span id="editorstatus" class="hint"></span>
+        </div>
+        <div id="editorlines" class="editorlines"></div>
+        <div id="rawlyricsbox" class="hidden">
+      <p class="hint">Texto original de la letra (lyrics.txt). Las marcas [Corchetes], (Paréntesis) y *asteriscos* de Suno se ignoran al sincronizar. Si lo cambias, pulsa <b>Re-sinc.</b> en el catálogo para recalcular los tiempos.</p>
+          <textarea id="rawlyrics" rows="10" placeholder="[Verso 1]&#10;Primera linea..."></textarea>
+          <button id="btnrawlyrics" style="margin-top:.4rem">💾 Guardar texto</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Añadir canciones propias (MP3 o YouTube + letra)</h2>
+      <p class="hint">Para canciones que NO son de Suno: sube un MP3 o pega un enlace de YouTube, escribe o pega la letra, y la sincronización con Whisper funciona igual.</p>
+      <div class="localgrid">
+        <label class="localfield">
+          Título
+          <input id="ownTitle" placeholder="Nombre de la canción" />
+        </label>
+        <label class="localfield">
+          MP3 (opcional si pones YouTube)
+          <input id="ownFile" type="file" accept=".mp3,.m4a,.wav,.ogg,audio/*" />
+        </label>
+        <label class="localfield">
+          URL de YouTube (opcional si subes MP3)
+          <input id="ownYoutube" placeholder="https://youtube.com/watch?v=..." />
+        </label>
+        <label class="localfield">
+          Letra (con [Corchetes] para secciones, como en Suno)
+          <textarea id="ownLyrics" rows="6" placeholder="[Verso 1]&#10;Primera linea..."></textarea>
+        </label>
+      </div>
+      <button id="btnownimport">Importar canción propia</button>
+      <div id="ownstatus" class="hint"></div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/panel.js"></script>
+</body>
+</html>

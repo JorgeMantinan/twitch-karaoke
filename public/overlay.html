@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Karaoke Overlay</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/css/overlay.css" />
+</head>
+<body>
+  <div id="root">
+    <div id="clickgate" class="clickgate hidden">
+      <div class="clickgate-inner">
+        <div class="clickgate-icon">▶</div>
+        <div class="clickgate-text">Clic para activar el audio</div>
+        <div class="clickgate-sub">(en el OBS de Twitch no hace falta: arranca solo)</div>
+      </div>
+    </div>
+    <div id="upnext" class="upnext hidden"></div>
+    <div id="mutebadge" class="mutebadge hidden">🔇 SIN AUDIO</div>
+    <div id="toast" class="toast hidden"></div>
+    <div id="stage" class="stage hidden">
+      <div id="songinfo" class="songinfo">
+        <img id="coverimg" class="coverimg hidden" alt="" />
+        <span id="songtitle"></span>
+        <span id="songrequest" class="request"></span>
+      </div>
+      <div id="lyrics" class="lyrics">
+        <div id="line-prev" class="line prev"></div>
+        <div id="line-current" class="line current"></div>
+        <div id="line-next" class="line next"></div>
+      </div>
+    </div>
+    <div id="status" class="status hidden">esperando canción…</div>
+  </div>
+
+  <audio id="player" preload="auto"></audio>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/overlay.js"></script>
+</body>
+</html>
