@@ -1,5 +1,11 @@
 # 🎤 Karaoke Twitch — letra sincronizada en OBS por comandos de chat
 
+> 🇬🇧 [English](README.en.md) · 🇪🇸 Español
+
+[![Node.js >=20](https://img.shields.io/badge/Node.js-%3E%3D20-339933)](https://nodejs.org)
+[![Vitest](https://img.shields.io/badge/Vitest-5-729517)](https://vitest.dev)
+[![Repositorio](https://img.shields.io/badge/GitHub-JorgeMantinan%2Ftwitch--karaoke-181717)](https://github.com/JorgeMantinan/twitch-karaoke)
+
 Karaoke en directo para Twitch: la gente escribe `!cancion1` en el chat y la canción
 suena en pantalla con la letra estilo karaoke (palabra a palabra) en el overlay de OBS.
 
@@ -166,9 +172,9 @@ letra en su móvil (el enlace está en el panel), y atajos de teclado del panel
 - **Historial y stats**: últimas tocadas, top de pedidores, cuántas hoy.
 - **Estado del sistema**: uptime, disco, errores recientes — para diagnosticar en 10 s.
 - **Backup**: descarga un zip con catálogo + letras + portadas (sin audio) para migrar.
-- **Canciones propias**: sube un **MP3** o pega un **enlace de YouTube** (necesita
-  [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases) en `tools/yt-dlp.exe` o en el
-  PATH: `winget install yt-dlp.yt-dlp`). Si pegas la letra se alinea como las de Suno;
+- **Canciones propias**: sube un **MP3** o pega un **enlace de YouTube** — todo
+  incluido: `tools/yt-dlp.exe` con **node como runtime JS** y **ffmpeg/ffprobe**
+  de las dependencias npm (sin instalar nada). Si pegas la letra se alinea como las de Suno;
   **si no la pegas, la IA (Whisper local) la transcribe del propio audio** con el
   botón «Transcribir» (o automáticamente al importar con auto-sincronizar activado).
   La transcripción automática es buena en voz clara y aproximada en coros rápidos —
@@ -198,9 +204,12 @@ solo lee comandos en anónimo (también funciona). Anti-spam: máx. 1 mensaje/2 
 karaoke/
 ├── iniciar_karaoke.bat      lanzador
 ├── .env                     tokens y configuración (no subir a git)
+├── .env.example             plantilla de variables (copia a .env)
+├── AGENTS.md                notas de mantenimiento y puntos críticos
 ├── src/
 │   ├── server.js            servidor Express + Socket.IO + chat
 │   ├── config.js            entorno
+│   ├── warnings.js          filtra el aviso DEP0040 de punycode (tmi.js)
 │   ├── tunnel.js            Cloudflare Quick Tunnel (URL pública)
 │   ├── chat/tmiClient.js    chat anónimo + parseo de comandos
 │   ├── karaoke/             catálogo, cola, estado del reproductor
@@ -216,16 +225,34 @@ karaoke/
 ├── public/
 │   ├── overlay.html         ESTO va en el OBS (fondo transparente)
 │   ├── panel.html           TU mando
+│   ├── watch.html           letra para los viewers (móvil, sin audio)
 │   └── js/ css/
+├── state/                   estado por canal + e2e.mjs y scripts de prueba
+├── tools/                   yt-dlp.exe y cloudflared.exe
 ├── songs/                   catálogo + MP3 + LRC (local, no subir)
-└── tests/                   vitest
+└── tests/                   vitest (4 suites, 45 pruebas)
 ```
+
+## Comandos de desarrollo
+
+| Acción | Comando |
+|---|---|
+| Arrancar | `npm start` |
+| Desarrollo con auto-reload | `npm run dev` (`node --watch src/server.js`) |
+| Tests | `npm test` (`vitest run`) · `npm run test:watch` |
+| Importar canciones de Suno | `node src/cli/import-suno.js <url-suno> [...urls]` |
+| Sincronizar letra | `node src/cli/sync.js <n>` (o `--all` / `npm run sync`) |
+| E2E manual (socket + API) | servidor arrancado + `node state/e2e.mjs` |
 
 ## Tests
 
 ```powershell
 npm test
 ```
+
+**45 pruebas en 4 suites de Vitest** (`lrc`, `queue`, `votes` y
+`chat-aligner`). El flujo socket/API de extremo a extremo es manual:
+`node state/e2e.mjs` con el servidor levantado.
 
 ## Cómo funciona la sincronía
 
@@ -252,4 +279,6 @@ npm test
 
 - Los enlaces de Suno privados dependen de que sigan siendo válidos el `?sh=`.
 - El túnel Quick Tunnel cambia de URL si se reinicia (vuelve a copiarla desde el panel).
-- tmi.js anónimo lee el chat pero no puede escribir en él (fase futura: bot con token).
+- tmi.js en modo anónimo (sin `BOT_USERNAME`/`BOT_OAUTH`) solo **lee** el chat;
+  para que el bot escriba hay que rellenar esas credenciales en `.env`
+  (ver *Respuestas del bot*).
