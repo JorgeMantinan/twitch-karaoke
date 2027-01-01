@@ -121,10 +121,19 @@ jobs:
           node-version: 24
 
       # --- trivy: vulns + secretos + misconfig en el filesystem ---------------
-      # Cubre pom.xml, requirements.txt, package.json y Dockerfiles. El
-      # resultado se sube a code scanning para verlo en la pestana Security.
-      - name: Trivy filesystem (vuln + secret + misconfig)
-        id: trivy
+      # Cubre pom.xml, requirements.txt, package.json y Dockerfiles.
+      #
+      # IMPORTANTE: se usan DOS pasos de Trivy con propositos distintos.
+      #   1) Este genera el SARIF para code scanning. Tiene exit-code 0 a
+      #      proposito: trivy-action ignora `severity` cuando format=sarif
+      #      (construye el informe "with all severities" para que la pestana
+      #      Security de GitHub lo vea todo), de modo que con exit-code 1 el
+      #      paso fallaria por vulnerabilidades MEDIUM que el gate ni siquiera
+      #      deberia mirar. Es un informe, no una decision.
+      #   2) El paso de mas abajo con format=table SI aplica el filtro
+      #      severity y es el que alimenta el gate.
+      - name: Trivy filesystem -> SARIF (para code scanning)
+        id: trivy-sarif
         continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -135,23 +144,22 @@ jobs:
           output: trivy-fs.sarif
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
 
       - name: Upload Trivy fs SARIF
         # Solo si Trivy llego a correr: si quedo skipped no existe el fichero
         # y upload-sarif fallaria por un motivo ajeno a la seguridad.
-        if: always() && steps.trivy.outcome != 'skipped'
+        if: always() && steps.trivy-sarif.outcome != 'skipped'
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
 
-      # El paso anterior escribe en SARIF, que NO se imprime en el log: si
-      # Trivy falla no se ve aqui que ha encontrado. Este segundo pase con
-      # `format: table` y `exit-code: 0` solo sirve para que el hallazgo sea
-      # legible en el log; no participa en el gate.
-      - name: Trivy (informe legible en el log)
-        if: always() && steps.trivy.outcome != 'skipped'
+      # Paso de gate: format=table imprime el informe en el log (legible) y
+      # aqui `severity` SI se aplica, asi que exit-code 1 solo salta con
+      # HIGH/CRITICAL reales.
+      - name: Trivy filesystem (vuln + secret + misconfig)
+        id: trivy
         continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -161,7 +169,7 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "0"
+          exit-code: "1"
 
       # --- SBOM CycloneDX ----------------------------------------------------
       # Es un artefacto, no un gate: no entra en la decision de gate-sca.
