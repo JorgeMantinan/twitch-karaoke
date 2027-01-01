@@ -1,0 +1,251 @@
+# Seguridad: secretos (Gitleaks) + SAST (CodeQL) + SCA (audit de dependencias)
+# + SBOM (CycloneDX) + Trivy (vulns/secretos/misconfig).
+#
+# Plantilla comun a los proyectos de JorgeMantinan; replica el pipeline de
+# BloodPersonalRehabilitation y MantiRenfe.
+#
+# Acciones fijadas por SHA inmutable (issue #58 de MantiInmobiliaria): un tag
+# movible (@v4) permite que un tag hijackeado cambie el codigo ejecutado sin
+# tocar el workflow. Dependabot (github-actions) mantiene los SHAs frescos.
+# Todos los SHAs proceden de los repos de referencia ya validados.
+#
+# DISENO DEL JOB `sca` (importante):
+#   Cada escaner corre con `continue-on-error: true` y un `id` propio, y el
+#   paso final `gate-sca` revisa los `outcome` y falla si alguno encontro algo.
+#   Razon: con los escaners en serie y sin continue-on-error, el PRIMER fallo
+#   (p. ej. `npm audit`) abortaba el job y el resto (Trivy, SBOM) quedaba
+#   `skipped`; el paso de subir SARIF, con `if: always()`, intentaba subir un
+#   fichero inexistente y fallaba por un motivo ajeno a la seguridad, tapando
+#   el resultado real. Con este diseno SIEMPRE se generan todos los informes
+#   (SARIF + SBOM + salida de cada audit) y el run falla una sola vez, al
+#   final, por la razon de seguridad de verdad.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1" # lunes, fuera de la ventana de backup (dom 03:00)
+  workflow_dispatch:
+
+# Principio de menor privilegio: el workflow solo lee el repositorio.
+permissions:
+  contents: read
+  # gitleaks-action necesita leer los commits del PR (pulls: read) en eventos
+  # pull_request. En repos PUBLICOS la API /pulls/N/commits es legible sin
+  # permiso extra, por eso solo salta en PRIVADOS con un 403
+  # "Resource not accessible by integration". Misma razon que en el ci.yml
+  # de MantiInmobiliaria.
+  pull-requests: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------
+  # SECRETS: gitleaks sobre el historial completo del push/PR.
+  # Gratuito para usuarios individuales; en organizaciones requiere
+  # licencia (GITLEAKS_LICENSE).
+  # ---------------------------------------------------------------
+  secrets:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks necesita el historial completo
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------
+  # SAST: CodeQL (el motor de codigo de GitHub). Gratuito para repos
+  # publicos; en privados hace falta GitHub Advanced Security.
+  # Busca inyecciones (SQL/command/XSS), rutas de autenticacion debiles,
+  # deserializacion insegura y demas.
+  # ---------------------------------------------------------------
+  codeql:
+    name: SAST (CodeQL ${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      security-events: write # subir el SARIF a code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript, actions]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none # sin build: el analisis funciona sobre el codigo fuente
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  # ---------------------------------------------------------------
+  # SCA + SBOM: todos los escaners corren SIEMPRE (continue-on-error) y el
+  # gate final decide. Ver comentario de cabecera del fichero.
+  # ---------------------------------------------------------------
+  sca:
+    name: SCA (audit) + SBOM + Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # --- npm / pnpm / yarn -------------------------------------------------
+      - name: Setup Node.js
+        if: hashFiles('package-lock.json') != '' || hashFiles('pnpm-lock.yaml') != '' || hashFiles('yarn.lock') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # --- trivy: vulns + secretos + misconfig en el filesystem ---------------
+      # Cubre pom.xml, requirements.txt, package.json y Dockerfiles. El
+      # resultado se sube a code scanning para verlo en la pestana Security.
+      - name: Trivy filesystem (vuln + secret + misconfig)
+        id: trivy
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: trivy-fs.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Upload Trivy fs SARIF
+        # Solo si Trivy llego a correr: si quedo skipped no existe el fichero
+        # y upload-sarif fallaria por un motivo ajeno a la seguridad.
+        if: always() && steps.trivy.outcome != 'skipped'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+      # --- SBOM CycloneDX ----------------------------------------------------
+      # Es un artefacto, no un gate: no entra en la decision de gate-sca.
+      - name: Generar SBOM (CycloneDX)
+        id: sbom
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: cyclonedx
+          output: sbom.cdx.json
+          exit-code: "0"
+
+      - name: Subir SBOM
+        if: always() && steps.sbom.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      # --- audits nativos del gestor de paquetes -----------------------------
+      - name: Audit npm (produccion)
+        id: audit-npm
+        continue-on-error: true
+        if: hashFiles('package-lock.json') != ''
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit pnpm (produccion)
+        id: audit-pnpm
+        continue-on-error: true
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: |
+          npm install -g pnpm@11
+          pnpm audit --prod --audit-level high
+
+      - name: Audit yarn (produccion)
+        id: audit-yarn
+        continue-on-error: true
+        if: hashFiles('yarn.lock') != '' && hashFiles('package-lock.json') == '' && hashFiles('pnpm-lock.yaml') == ''
+        run: |
+          corepack enable
+          yarn audit --groups dependencies --level high
+
+      - name: Audit pip (produccion)
+        id: audit-pip
+        continue-on-error: true
+        # Sin --disable-pip: ese flag exige requirements con hashes o --no-deps
+        # y el error de CLI dejaria el run en rojo sin ser una vulnerabilidad.
+        if: hashFiles('requirements.txt') != ''
+        run: |
+          python -m pip install --quiet pip-audit
+          pip-audit -r requirements.txt --strict
+
+      # --- gate --------------------------------------------------------------
+      # Unico punto donde el job falla. `outcome` es 'failure' cuando el paso
+      # termino con error aunque continue-on-error lo haya marcado como
+      # conclusion 'success'; es 'skipped' si su condicion no se cumplio.
+      - name: Gate SCA (falla si cualquier escaner encontro algo)
+        id: gate-sca
+        run: |
+          echo "trivy=${{ steps.trivy.outcome }}"
+          echo "audit-npm=${{ steps.audit-npm.outcome }}"
+          echo "audit-pnpm=${{ steps.audit-pnpm.outcome }}"
+          echo "audit-yarn=${{ steps.audit-yarn.outcome }}"
+          echo "audit-pip=${{ steps.audit-pip.outcome }}"
+          fail=0
+          for s in \
+            "${{ steps.trivy.outcome }}" \
+            "${{ steps.audit-npm.outcome }}" \
+            "${{ steps.audit-pnpm.outcome }}" \
+            "${{ steps.audit-yarn.outcome }}" \
+            "${{ steps.audit-pip.outcome }}"
+          do
+            if [ "$s" = "failure" ]; then fail=1; fi
+          done
+          if [ "$fail" = "1" ]; then
+            echo "::error::SCA: vulnerabilidades HIGH/CRITICAL en dependencias. Revisa los informes de arriba (SARIF en la pestana Security, SBOM como artefacto, salida de cada audit en el log)."
+            exit 1
+          fi
+          echo "SCA limpio: sin vulnerabilidades HIGH/CRITICAL."
+
+  # ---------------------------------------------------------------
+  # DEPENDENCY REVIEW: en PRs, bloquea la introduccion de dependencias
+  # con vulnerabilidades de severidad alta o superior.
+  # ---------------------------------------------------------------
+  dependency-review:
+    name: Dependency Review (PRs)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
