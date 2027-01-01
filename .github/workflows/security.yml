@@ -146,6 +146,23 @@ jobs:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
 
+      # El paso anterior escribe en SARIF, que NO se imprime en el log: si
+      # Trivy falla no se ve aqui que ha encontrado. Este segundo pase con
+      # `format: table` y `exit-code: 0` solo sirve para que el hallazgo sea
+      # legible en el log; no participa en el gate.
+      - name: Trivy (informe legible en el log)
+        if: always() && steps.trivy.outcome != 'skipped'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
       # --- SBOM CycloneDX ----------------------------------------------------
       # Es un artefacto, no un gate: no entra en la decision de gate-sca.
       - name: Generar SBOM (CycloneDX)
